@@ -1,0 +1,3 @@
+2.0.1
+• Smoother motion: the background now scrolls on the GPU, and the HUD redraws only when it changes
+• About 75 game-over quips, picked by how you went out and how you did

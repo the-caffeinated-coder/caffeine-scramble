@@ -2,6 +2,17 @@
 
 All notable changes to Caffeine Scramble will be documented in this file.
 
+## [2.0.1] - 2026-12-08
+
+### Smoother
+- The scrolling backdrop and vignette moved off the game canvas onto GPU-composited layers, so the canvas no longer repaints the full screen every frame
+- HUD is redrawn only when a value changes; font strings are cached, so frames allocate nothing
+- No layout reads on pointer moves; the mug follows the cursor or finger a little more tightly
+- Overlays dropped their backdrop blur, which was costly behind the animated title screen
+
+### Funnier
+- About 75 game-over quips instead of 10, picked by how you went out (skull, fire or bug), your score, and whether you set a new best, with no repeats among the last ten
+
 ## [2.0.0] - 2026-12-08
 
 A rebuild of the game and of the Android app around it.
