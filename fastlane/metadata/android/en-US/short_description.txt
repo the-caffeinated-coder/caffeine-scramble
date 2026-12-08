@@ -1,1 +1,1 @@
-Catch coffee beans, avoid bugs! A web dev survival arcade game with no ads or tracking.
+Catch the coffee, dodge the bugs. Offline arcade game: no ads, no tracking.
