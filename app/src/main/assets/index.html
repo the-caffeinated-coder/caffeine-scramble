@@ -19,14 +19,20 @@
     -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
   }
   body { display: flex; align-items: center; justify-content: center; }
-  #stage { position: relative; width: 450px; height: 800px; touch-action: none; overflow: hidden; }
+  #stage {
+    position: relative; width: 450px; height: 800px; touch-action: none; overflow: hidden;
+    background: linear-gradient(180deg, #0d1018 0%, #151a28 100%);
+  }
   #stage.framed { border-radius: 1em; box-shadow: 0 0 0 1px var(--line), 0 1.5em 4em rgba(0,0,0,.6); }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* The scrolling backdrop is a GPU-composited layer moved by transform, so the game canvas never repaints it. */
+  #bg { bottom: auto; height: 200%; will-change: transform; }
+  #vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 40%, rgba(0,0,0,.5) 100%); }
 
   .overlay {
     position: absolute; inset: 0; display: none; flex-direction: column; align-items: center;
     justify-content: center; text-align: center; gap: .85em; padding: 2em 1.6em;
-    background: rgba(8,10,14,.80); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+    background: rgba(8,10,14,.86);
   }
   .overlay.show { display: flex; animation: fade .18s ease-out; }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -82,6 +88,8 @@
 </head>
 <body>
 <div id="stage">
+  <canvas id="bg" aria-hidden="true"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
   <canvas id="game" aria-label="Caffeine Scramble game area"></canvas>
   <button id="pauseBtn" aria-label="Pause"><i></i><i></i></button>
 
@@ -105,7 +113,7 @@
       <button class="toggle" data-opt="haptics" aria-pressed="true">📳 Vibration</button>
     </div>
     <p class="hint">Drag anywhere to move · keys: ← → · P pauses</p>
-    <p class="ver">v2.0.0 · open source · no ads, no tracking</p>
+    <p class="ver">v2.0.1 · open source · no ads, no tracking</p>
   </div>
 
   <div id="pause" class="overlay" role="dialog" aria-labelledby="p-h">
@@ -139,6 +147,8 @@
   // ---------- setup ----------
   const stage = document.getElementById('stage');
   const canvas = document.getElementById('game');
+  const bgEl = document.getElementById('bg');
+  const bgCtx = bgEl.getContext('2d');
   const ctx = canvas.getContext('2d');
   const $ = id => document.getElementById(id);
 
@@ -183,17 +193,15 @@
     }
   }
 
-  // Scrolling "minified code" backdrop, baked once per resize.
-  let bg = null, bgOff = 0, bgGrad = null;
+  // Scrolling "minified code" backdrop: drawn once per resize into a DOM canvas twice the stage's
+  // height (the tile repeated), then scrolled with a CSS transform on the compositor.
+  let bgOff = 0;
   function buildBg() {
-    bg = document.createElement('canvas');
-    bg.width = Math.round(GAME_W * S);
-    bg.height = Math.round(GAME_H * S);
-    const b = bg.getContext('2d');
+    bgEl.width = Math.round(GAME_W * S);
+    bgEl.height = Math.round(GAME_H * S) * 2;
+    const b = bgCtx;
     b.setTransform(S, 0, 0, S, 0, 0);
-    bgGrad = ctx.createLinearGradient(0, 0, 0, GAME_H);
-    bgGrad.addColorStop(0, '#0d1018');
-    bgGrad.addColorStop(1, '#151a28');
+    b.clearRect(0, 0, GAME_W, GAME_H * 2);
     const cols = ['#27304b', '#223049', '#382d48', '#2a3d35', '#3e3229'];
     b.globalAlpha = 0.6;
     for (let y = 16; y < GAME_H - 4; y += 19) {
@@ -209,6 +217,13 @@
       }
     }
     b.globalAlpha = 1;
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    const half = Math.round(GAME_H * S);
+    b.drawImage(bgEl, 0, 0, bgEl.width, half, 0, half, bgEl.width, half);
+    placeBg();
+  }
+  function placeBg() {
+    bgEl.style.transform = 'translate3d(0,' + ((bgOff - GAME_H) * scale).toFixed(2) + 'px,0)';
   }
 
   // Rounded-rect path that doesn't depend on ctx.roundRect (older WebViews lack it).
@@ -239,7 +254,9 @@
     canvas.width = Math.round(GAME_W * S);
     canvas.height = Math.round(GAME_H * S);
     P.y = GAME_H - 150;
+    cRect = null;
     buildSprites();
+    buildHud();
     buildBg();
   }
 
@@ -295,7 +312,7 @@
     mode: 'title', score: 0, best: store.get('best', 0), strikes: 0, level: 1,
     combo: 0, mult: 1, maxCombo: 0, caught: 0, time: 0, spawnT: 0.6, nextHeal: 1000,
     targetX: GAME_W / 2 - 42, shakeT: 0, shakeDur: 1, shakeMag: 0, flashT: 0, flashDur: 1, flashColor: '#fff',
-    banner: null, newBest: false
+    banner: null, newBest: false, deathBy: ''
   };
   if (location.hash === '#debug') window.__cs = { st, items, P };
 
@@ -365,7 +382,7 @@
     Sfx.wake();
     Object.assign(st, {
       mode: 'playing', score: 0, strikes: 0, level: 1, combo: 0, mult: 1, maxCombo: 0, caught: 0,
-      time: 0, spawnT: 0.5, nextHeal: 1000, banner: { text: 'SHIP IT', t: 1.1, max: 1.1 }, newBest: false
+      time: 0, spawnT: 0.5, nextHeal: 1000, banner: { text: 'SHIP IT', t: 1.1, max: 1.1 }, newBest: false, deathBy: ''
     });
     items.forEach(i => { i.active = false; });
     P.x = st.targetX = GAME_W / 2 - P.w / 2;
@@ -391,12 +408,71 @@
     show('title');
   }
 
-  const QUIPS = [
-    'Shipped on a Friday.', 'It worked on my machine.', 'The coffee machine is down too.',
-    'git push --force, no regrets. Some regrets.', 'Prod is fine. Prod is not fine.',
-    'Have you tried turning it off and on again?', 'Rollback in progress…', 'Closing as "cannot reproduce".',
-    'The real bug was the friends we made.', 'Out of coffee. Out of excuses.'
-  ];
+  const QUIPS = {
+    any: [
+      'It worked on my machine.', 'Shipped on a Friday. Bold.', 'Prod is fine. Prod is not fine.',
+      'Closing as "cannot reproduce".', 'Have you tried turning it off and on again?', 'Rollback in progress…',
+      'git blame says it was you.', 'Somewhere, a pager is going off.', 'Standup is going to be awkward.',
+      'LGTM 👍 (did not look)', 'This will come up in the retro.', 'Postmortem: Monday, 9 AM. Bring donuts.',
+      'Error: success.', 'Stack Overflow is down too.', 'Congratulations, you are now on call.',
+      'Your PR has 47 unresolved comments.', 'Works in staging™.', 'TODO: fix later. Later never came.',
+      'The intern pushed to main again.', '404: caffeine not found.', 'Exit code 137: killed for using too much… coffee.',
+      "That wasn't a bug, it was an undocumented feature.", 'Have you considered a career in management?',
+      'The logs were empty. The logs are always empty.', 'rm -rf node_modules && try again', "It's always DNS.",
+      'Ticket reopened.', 'The client would like "one small change".', 'Merge conflict with reality.',
+      'Coffee level: segfault.', 'Kernel panic, but make it personal.', 'Your status page says "All systems operational".',
+      'The deploy succeeded. Everything else did not.', '"Quick fix", estimated 5 minutes. Day 3.',
+      'Sprint velocity: zero.', 'You have been reassigned to the legacy codebase.', 'Cache invalidated. So were you.',
+      'npm audit found 1 critical vulnerability: you.', 'The Jira board has become sentient.', 'Off by one. Again.'
+    ],
+    skull: [
+      'Fatal error. Very fatal. Extremely fatal.', 'Core dumped.', 'Segmentation fault (career dumped).',
+      'The skull was not a donut. Noted.', 'You caught a skull. On purpose? We will never know.',
+      'kill -9, but it was you.', 'Unhandled exception in user.'
+    ],
+    fire: [
+      'This is fine. 🔥', 'Ops would like a word.', 'The server room smelled like that for a reason.',
+      "Fire drill. Except it wasn't a drill.", 'Production is now a campfire. Bring marshmallows.',
+      'Have you tried putting it out?'
+    ],
+    bug: [
+      'Bugs: 3. You: 0.', "You didn't squash the bug. The bug squashed you.", 'Works as designed (by the bugs).',
+      "Filed under: won't fix.", 'It is not a bug if nobody reports it. Somebody reported it.',
+      'Infestation level: production.'
+    ],
+    low: [
+      'Did you even open your IDE?', 'Hello World would be proud. Barely.', 'That was the warm-up, right? Right?',
+      'Still waiting for the coffee to kick in.', 'Decaf detected.', 'Have you tried catching the coffee?'
+    ],
+    high: [
+      'Senior engineer energy.', 'Okay, 10x developer. Calm down.', 'Production survived longer than usual.',
+      'Somebody give this dev a raise. (Nobody will.)', 'Your uptime is better than most clouds.',
+      'You have achieved inbox zero. Of bugs.'
+    ],
+    best: [
+      'New personal best. Put it on your résumé.', 'New record. Your manager will take the credit.',
+      "New best! Don't tell HR how long you played.", 'High score committed. Signed. Pushed.',
+      'Personal best. Somewhere a recruiter just felt a disturbance.'
+    ]
+  };
+  const recentQuips = [];
+  function pickQuip() {
+    // Tiered: a new best gets bragging rights, then how you went out, then how you did, then anything.
+    const cause = QUIPS[st.deathBy];
+    const tier = st.score < 150 ? QUIPS.low : st.score >= 2500 ? QUIPS.high : null;
+    let pool = QUIPS.any;
+    if (st.newBest && Math.random() < 0.5) pool = QUIPS.best;
+    else if (cause && Math.random() < 0.45) pool = cause;
+    else if (tier && Math.random() < 0.4) pool = tier;
+    let q = pool[0];
+    for (let k = 0; k < 16; k++) {                                  // no repeats among the last few
+      q = pool[(Math.random() * pool.length) | 0];
+      if (!recentQuips.includes(q)) break;
+    }
+    recentQuips.push(q);
+    if (recentQuips.length > 10) recentQuips.shift();
+    return q;
+  }
 
   function gameOver() {
     st.mode = 'over';
@@ -405,7 +481,7 @@
     $('o-new').hidden = !st.newBest;
     $('o-best').textContent = st.newBest ? '' : `BEST ${st.best.toLocaleString()}`;
     $('o-stats').textContent = `${st.caught} caught · best streak ${st.maxCombo} · level ${st.level}`;
-    $('o-quip').textContent = QUIPS[(Math.random() * QUIPS.length) | 0];
+    $('o-quip').textContent = pickQuip();
     $('live').textContent = `Game over. Score ${st.score}.`;
     Sfx.play('over');
     buzz([70, 50, 140]);
@@ -467,7 +543,7 @@
       popup(T.label, cx, cy - 8, '#ff5d6c', 20);
       Sfx.play('hit');
       buzz(it.type === 'skull' ? [60, 40, 120] : 45);
-      if (st.strikes >= 3) gameOver();
+      if (st.strikes >= 3) { st.deathBy = it.type; gameOver(); }
     }
   }
 
@@ -487,7 +563,7 @@
     if (keys.left) st.targetX -= KEY_SPEED * dt;
     if (keys.right) st.targetX += KEY_SPEED * dt;
     st.targetX = clamp(st.targetX, 0, GAME_W - P.w);
-    P.x += (st.targetX - P.x) * (1 - Math.pow(1e-8, dt)); // frame-rate-independent follow
+    P.x += (st.targetX - P.x) * (1 - Math.pow(1e-11, dt)); // frame-rate-independent follow
 
     const top = P.y - 8, bot = P.y + P.h * 0.55;
     for (const it of items) {
@@ -602,7 +678,7 @@
 
     // label
     ctx.fillStyle = '#c47f1a';
-    ctx.font = `700 15px ${monoFont}`;
+    ctx.font = font(700, 15);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('</>', x + w / 2, y + h * 0.42);
@@ -619,53 +695,69 @@
   }
 
   let monoFont = 'monospace';
+  const fontCache = new Map();
+  function font(weight, px) {
+    const k = weight * 1000 + px;
+    let f = fontCache.get(k);
+    if (!f) { f = weight + ' ' + px + 'px ' + monoFont; fontCache.set(k, f); }
+    return f;
+  }
 
+  const HUD_H = 96;
+  let hud = null, hudScore = -1, hudLevel = -1, hudStrikes = -1, hudMult = -1;
+  function buildHud() {
+    hud = document.createElement('canvas');
+    hud.width = Math.round(GAME_W * S);
+    hud.height = Math.round(HUD_H * S);
+    hudScore = -1;
+  }
   function drawHud() {
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#8a93a6';
-    ctx.font = `600 12px ${monoFont}`;
-    ctx.fillText('SCORE', 18, 28);
-    ctx.fillStyle = '#e8ecf3';
-    ctx.font = `700 28px ${monoFont}`;
-    ctx.fillText(st.score.toLocaleString(), 18, 58);
-    if (st.mult > 1) {
-      ctx.fillStyle = '#ffd36b';
-      ctx.font = `700 16px ${monoFont}`;
-      ctx.fillText(`×${st.mult}`, 18, 80);
+    if (st.score !== hudScore || st.level !== hudLevel || st.strikes !== hudStrikes || st.mult !== hudMult) {
+      hudScore = st.score; hudLevel = st.level; hudStrikes = st.strikes; hudMult = st.mult;
+      const h = hud.getContext('2d');
+      h.setTransform(S, 0, 0, S, 0, 0);
+      h.clearRect(0, 0, GAME_W, HUD_H);
+      h.textBaseline = 'alphabetic';
+      h.textAlign = 'left';
+      h.fillStyle = '#8a93a6';
+      h.font = font(600, 12);
+      h.fillText('SCORE', 18, 28);
+      h.fillStyle = '#e8ecf3';
+      h.font = font(700, 28);
+      h.fillText(st.score.toLocaleString(), 18, 58);
+      if (st.mult > 1) {
+        h.fillStyle = '#ffd36b';
+        h.font = font(700, 16);
+        h.fillText('×' + st.mult, 18, 80);
+      }
+      h.textAlign = 'center';
+      h.fillStyle = '#8a93a6';
+      h.font = font(600, 12);
+      h.fillText('LEVEL', GAME_W / 2, 28);
+      h.fillStyle = '#e8ecf3';
+      h.font = font(700, 22);
+      h.fillText(String(st.level), GAME_W / 2, 52);
+      for (let k = 0; k < 3; k++) {
+        const cx = GAME_W / 2 - 26 + k * 26, cy = 70;
+        const hit = k < st.strikes;
+        h.fillStyle = hit ? 'rgba(255,93,108,.18)' : 'rgba(255,255,255,.05)';
+        rr(h, cx - 10, cy - 10, 20, 20, 5);
+        h.fill();
+        h.strokeStyle = hit ? '#ff5d6c' : 'rgba(255,255,255,.18)';
+        h.lineWidth = 3;
+        h.lineCap = 'round';
+        h.beginPath();
+        h.moveTo(cx - 5, cy - 5); h.lineTo(cx + 5, cy + 5);
+        h.moveTo(cx + 5, cy - 5); h.lineTo(cx - 5, cy + 5);
+        h.stroke();
+      }
     }
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#8a93a6';
-    ctx.font = `600 12px ${monoFont}`;
-    ctx.fillText('LEVEL', GAME_W / 2, 28);
-    ctx.fillStyle = '#e8ecf3';
-    ctx.font = `700 22px ${monoFont}`;
-    ctx.fillText(String(st.level), GAME_W / 2, 52);
-
-    // strikes
-    for (let k = 0; k < 3; k++) {
-      const cx = GAME_W / 2 - 26 + k * 26, cy = 70;
-      const hit = k < st.strikes;
-      ctx.fillStyle = hit ? 'rgba(255,93,108,.18)' : 'rgba(255,255,255,.05)';
-      rr(ctx, cx - 10, cy - 10, 20, 20, 5);
-      ctx.fill();
-      ctx.strokeStyle = hit ? '#ff5d6c' : 'rgba(255,255,255,.18)';
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx - 5, cy - 5); ctx.lineTo(cx + 5, cy + 5);
-      ctx.moveTo(cx + 5, cy - 5); ctx.lineTo(cx - 5, cy + 5);
-      ctx.stroke();
-    }
+    ctx.drawImage(hud, 0, 0, GAME_W, HUD_H);
   }
 
   function draw(t) {
     ctx.setTransform(S, 0, 0, S, 0, 0);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, GAME_W, GAME_H);
-    ctx.drawImage(bg, 0, bgOff - GAME_H, GAME_W, GAME_H);
-    ctx.drawImage(bg, 0, bgOff, GAME_W, GAME_H);
+    ctx.clearRect(0, 0, GAME_W, GAME_H);
 
     ctx.save();
     if (st.shakeT > 0) {
@@ -701,13 +793,6 @@
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    // vignette
-    const vg = ctx.createRadialGradient(GAME_W / 2, GAME_H / 2, GAME_H * 0.25, GAME_W / 2, GAME_H / 2, GAME_H * 0.75);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(0,0,0,.45)');
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, GAME_W, GAME_H);
-
     if (st.flashT > 0) {
       ctx.globalAlpha = 0.35 * (st.flashT / st.flashDur);
       ctx.fillStyle = st.flashColor;
@@ -721,7 +806,7 @@
       if (!p.active) continue;
       const a = p.life / p.max;
       ctx.globalAlpha = Math.min(1, a * 1.6);
-      ctx.font = `700 ${p.size}px ${monoFont}`;
+      ctx.font = font(700, p.size);
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(0,0,0,.55)';
       ctx.strokeText(p.text, p.x, p.y);
@@ -733,7 +818,7 @@
     if (st.banner) {
       const b = st.banner, k = b.t / b.max;
       ctx.globalAlpha = Math.min(1, k * 2.5);
-      ctx.font = `800 ${Math.round(40 + (1 - k) * 8)}px ${monoFont}`;
+      ctx.font = font(800, Math.round(40 + (1 - k) * 8));
       ctx.lineWidth = 6;
       ctx.strokeStyle = 'rgba(0,0,0,.6)';
       ctx.strokeText(b.text, GAME_W / 2, GAME_H * 0.36);
@@ -756,19 +841,20 @@
     if (st.mode === 'playing') update(dt);
     else if (st.mode === 'title') attract(dt);
     if (st.mode !== 'paused') updateFx(dt);
-    if (live) bgOff = (bgOff + (st.mode === 'playing' ? 22 + st.level * 3 : 14) * dt) % GAME_H;
+    if (live) { bgOff = (bgOff + (st.mode === 'playing' ? 22 + st.level * 3 : 14) * dt) % GAME_H; placeBg(); }
     draw(now / 1000);
     requestAnimationFrame(frame);
   }
 
   // ---------- input ----------
   function toLocal(e) {
-    const r = canvas.getBoundingClientRect();
+    const r = cRect || (cRect = canvas.getBoundingClientRect());
     return { x: (e.clientX - r.left) / r.width * GAME_W, y: (e.clientY - r.top) / r.height * GAME_H };
   }
-  let drag = null;
+  let drag = null, cRect = null;
   stage.addEventListener('pointerdown', e => {
     if (e.target.closest('button') || st.mode !== 'playing') return;
+    cRect = null;
     const p = toLocal(e);
     if (e.pointerType === 'mouse') st.targetX = p.x - P.w / 2;
     else drag = { id: e.pointerId, x0: p.x, t0: st.targetX };
