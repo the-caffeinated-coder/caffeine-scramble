@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<meta name="description" content="Caffeine Scramble: an open-source arcade game. Keep prod alive, catch the coffee, dodge the bugs.">
+<title>Caffeine Scramble</title>
+<style>
+  :root {
+    --bg: #0b0d12; --fg: #e8ecf3; --dim: #8a93a6; --accent: #ffb547;
+    --good: #5be49b; --bad: #ff5d6c; --line: rgba(255,255,255,.09);
+    --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font-family: var(--mono); -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  #stage { position: relative; width: 450px; height: 800px; touch-action: none; overflow: hidden; }
+  #stage.framed { border-radius: 1em; box-shadow: 0 0 0 1px var(--line), 0 1.5em 4em rgba(0,0,0,.6); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .overlay {
+    position: absolute; inset: 0; display: none; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; gap: .85em; padding: 2em 1.6em;
+    background: rgba(8,10,14,.80); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  }
+  .overlay.show { display: flex; animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .logo { font-size: 3.4em; line-height: 1; filter: drop-shadow(0 .1em .3em rgba(255,181,71,.35)); }
+  h1 { font-size: 2.05em; letter-spacing: .06em; line-height: 1.05; }
+  h1 span { color: var(--accent); }
+  h2 { font-size: 2em; letter-spacing: .05em; }
+  .tag { color: var(--dim); font-size: .95em; max-width: 22em; line-height: 1.5; }
+  .legend {
+    display: grid; grid-template-columns: auto 1fr; gap: .35em .8em; text-align: left;
+    font-size: .9em; padding: .9em 1.1em; border: 1px solid var(--line); border-radius: .7em;
+    background: rgba(255,255,255,.03);
+  }
+  .legend .e { font-size: 1.25em; text-align: center; }
+  .legend .g { color: var(--good); } .legend .b { color: var(--bad); } .legend .p { color: #8fd0ff; }
+  .best { color: var(--accent); font-size: 1em; letter-spacing: .04em; }
+  .big { font-size: 3em; font-weight: 700; letter-spacing: .03em; }
+  .newbest { color: var(--accent); font-weight: 700; letter-spacing: .1em; animation: pulse .8s ease-in-out infinite alternate; }
+  @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.08); } }
+  .stats { color: var(--dim); font-size: .9em; line-height: 1.7; }
+  .quip { color: var(--dim); font-style: italic; font-size: .9em; min-height: 1.4em; }
+  .row { display: flex; gap: .6em; flex-wrap: wrap; justify-content: center; }
+
+  button {
+    font: inherit; color: inherit; cursor: pointer; border: 0; border-radius: .6em;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn {
+    font-size: 1.15em; font-weight: 700; letter-spacing: .08em; padding: .75em 1.8em;
+    background: var(--accent); color: #1b1206; box-shadow: 0 .3em 0 #b97a1e;
+  }
+  .btn:active { transform: translateY(.2em); box-shadow: 0 .1em 0 #b97a1e; }
+  .btn.alt { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--line); }
+  .btn.alt:active { transform: translateY(.1em); }
+  .toggle {
+    font-size: .85em; padding: .5em .9em; background: rgba(255,255,255,.06);
+    box-shadow: inset 0 0 0 1px var(--line); color: var(--fg);
+  }
+  .toggle[aria-pressed="false"] { opacity: .5; text-decoration: line-through; }
+  button:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 3px; }
+  .hint { color: var(--dim); font-size: .78em; }
+  .ver { position: absolute; bottom: 1em; left: 0; right: 0; color: rgba(255,255,255,.25); font-size: .7em; }
+
+  #pauseBtn {
+    position: absolute; top: .8em; right: .8em; width: 2.6em; height: 2.6em; display: none;
+    background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px var(--line); font-size: 1em;
+  }
+  #pauseBtn.show { display: block; }
+  #pauseBtn i { display: inline-block; width: .28em; height: .95em; background: var(--fg); margin: 0 .12em; border-radius: 1px; vertical-align: middle; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" aria-label="Caffeine Scramble game area"></canvas>
+  <button id="pauseBtn" aria-label="Pause"><i></i><i></i></button>
+
+  <div id="title" class="overlay show" role="dialog" aria-labelledby="t-h">
+    <div class="logo" aria-hidden="true">☕</div>
+    <h1 id="t-h">CAFFEINE<br><span>SCRAMBLE</span></h1>
+    <p class="tag">Prod is on fire and you're running on fumes. Catch the coffee. Dodge everything else.</p>
+    <div class="legend">
+      <span class="e">☕</span><span class="g">+10 · five in a row raises the combo</span>
+      <span class="e">🍩</span><span class="g">+50</span>
+      <span class="e">🧯</span><span class="p">Hotfix: clears every bug on screen</span>
+      <span class="e">🐛</span><span class="b">Bug: one strike</span>
+      <span class="e">🔥</span><span class="b">Prod fire: one strike</span>
+      <span class="e">💀</span><span class="b">Fatal error: game over</span>
+    </div>
+    <p class="hint">Three strikes and you're out. Every 1,000 points gives one back.</p>
+    <p class="best" id="t-best"></p>
+    <button class="btn" id="playBtn">PLAY</button>
+    <div class="row">
+      <button class="toggle" data-opt="sound" aria-pressed="true">🔊 Sound</button>
+      <button class="toggle" data-opt="haptics" aria-pressed="true">📳 Vibration</button>
+    </div>
+    <p class="hint">Drag anywhere to move · keys: ← → · P pauses</p>
+    <p class="ver">v2.0.0 · open source · no ads, no tracking</p>
+  </div>
+
+  <div id="pause" class="overlay" role="dialog" aria-labelledby="p-h">
+    <h2 id="p-h">PAUSED</h2>
+    <p class="stats" id="p-stats"></p>
+    <button class="btn" id="resumeBtn">RESUME</button>
+    <button class="btn alt" id="quitBtn">MAIN MENU</button>
+    <div class="row">
+      <button class="toggle" data-opt="sound" aria-pressed="true">🔊 Sound</button>
+      <button class="toggle" data-opt="haptics" aria-pressed="true">📳 Vibration</button>
+    </div>
+  </div>
+
+  <div id="over" class="overlay" role="dialog" aria-labelledby="o-h">
+    <h2 id="o-h">OUT OF COFFEE</h2>
+    <p class="quip" id="o-quip"></p>
+    <div class="big" id="o-score">0</div>
+    <p class="newbest" id="o-new" hidden>NEW BEST</p>
+    <p class="best" id="o-best"></p>
+    <p class="stats" id="o-stats"></p>
+    <button class="btn" id="againBtn">BREW AGAIN</button>
+    <button class="btn alt" id="menuBtn">MAIN MENU</button>
+  </div>
+  <div class="sr" aria-live="polite" id="live"></div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- setup ----------
+  const stage = document.getElementById('stage');
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const $ = id => document.getElementById(id);
+
+  const GAME_W = 450;
+  let GAME_H = 800, scale = 1, dpr = 1, S = 1;
+  const ITEM = 40, HALF = ITEM / 2;
+  const reducedMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('cs.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('cs.' + k, JSON.stringify(v)); } catch (e) { /* storage off */ } }
+  };
+
+  const opts = { sound: store.get('sound', true), haptics: store.get('haptics', true) };
+
+  // ---------- item types ----------
+  const TYPES = {
+    coffee:       { emoji: '☕', good: true,  pts: 10, color: '#ffb547', sfx: 'catch', spin: 0 },
+    donut:        { emoji: '🍩', good: true,  pts: 50, color: '#ff8fc8', sfx: 'donut', spin: 2.2 },
+    extinguisher: { emoji: '🧯', good: true,  pts: 25, color: '#8fd0ff', sfx: 'power', spin: 0, power: true },
+    bug:          { emoji: '🐛', good: false, dmg: 1,  color: '#ff5d6c', label: 'BUG!', spin: 0 },
+    fire:         { emoji: '🔥', good: false, dmg: 1,  color: '#ff7a3d', label: 'PROD FIRE!', spin: 0 },
+    skull:        { emoji: '💀', good: false, dmg: 3,  color: '#ff5d6c', label: 'FATAL ERROR', spin: 1.2 }
+  };
+
+  // Emoji are pre-rendered once per resize at device resolution, so they stay sharp on high-DPI phones.
+  const sprites = {};
+  function buildSprites() {
+    const px = Math.max(8, Math.round(ITEM * S));
+    for (const k in TYPES) {
+      const c = document.createElement('canvas');
+      c.width = c.height = px;
+      const x = c.getContext('2d');
+      x.font = `${Math.round(px * 0.86)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillText(TYPES[k].emoji, px / 2, px / 2 + px * 0.06);
+      sprites[k] = c;
+    }
+  }
+
+  // Scrolling "minified code" backdrop, baked once per resize.
+  let bg = null, bgOff = 0, bgGrad = null;
+  function buildBg() {
+    bg = document.createElement('canvas');
+    bg.width = Math.round(GAME_W * S);
+    bg.height = Math.round(GAME_H * S);
+    const b = bg.getContext('2d');
+    b.setTransform(S, 0, 0, S, 0, 0);
+    bgGrad = ctx.createLinearGradient(0, 0, 0, GAME_H);
+    bgGrad.addColorStop(0, '#0d1018');
+    bgGrad.addColorStop(1, '#151a28');
+    const cols = ['#27304b', '#223049', '#382d48', '#2a3d35', '#3e3229'];
+    b.globalAlpha = 0.6;
+    for (let y = 16; y < GAME_H - 4; y += 19) {
+      if (Math.random() < 0.12) continue;
+      let x = 18 + Math.floor(Math.random() * 4) * 16;
+      while (x < GAME_W - 30) {
+        const w = rand(10, 64);
+        b.fillStyle = cols[(Math.random() * cols.length) | 0];
+        rr(b, x, y, Math.min(w, GAME_W - 18 - x), 6, 3);
+        b.fill();
+        x += w + 8;
+        if (Math.random() < 0.22) break;
+      }
+    }
+    b.globalAlpha = 1;
+  }
+
+  // Rounded-rect path that doesn't depend on ctx.roundRect (older WebViews lack it).
+  function rr(c, x, y, w, h, r) {
+    const tl = typeof r === 'number' ? r : r[0], tr = typeof r === 'number' ? r : r[1];
+    const br = typeof r === 'number' ? r : r[2], bl = typeof r === 'number' ? r : r[3];
+    c.beginPath();
+    c.moveTo(x + tl, y);
+    c.arcTo(x + w, y, x + w, y + h, tr);
+    c.arcTo(x + w, y + h, x, y + h, br);
+    c.arcTo(x, y + h, x, y, bl);
+    c.arcTo(x, y, x + w, y, tl);
+    c.closePath();
+  }
+
+  // ---------- sizing ----------
+  // Logical width is fixed at 450; logical height follows the screen's shape so tall phones fill edge to edge.
+  function resize() {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    GAME_H = Math.round(clamp(GAME_W * (vh / vw), 700, 960));
+    scale = Math.min(vw / GAME_W, vh / GAME_H);
+    dpr = Math.min(window.devicePixelRatio || 1, 3);
+    S = scale * dpr;
+    stage.style.width = GAME_W * scale + 'px';
+    stage.style.height = GAME_H * scale + 'px';
+    stage.style.fontSize = 16 * scale + 'px';
+    stage.classList.toggle('framed', vw - GAME_W * scale > 8 || vh - GAME_H * scale > 8);
+    canvas.width = Math.round(GAME_W * S);
+    canvas.height = Math.round(GAME_H * S);
+    P.y = GAME_H - 150;
+    buildSprites();
+    buildBg();
+  }
+
+  // ---------- audio (synthesized, no asset files) ----------
+  const Sfx = {
+    ac: null,
+    wake() {
+      if (!this.ac) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        try { this.ac = new AC(); } catch (e) { return; }
+      }
+      if (this.ac.state === 'suspended') this.ac.resume();
+    },
+    tone(f, dur, type, vol, slide, delay) {
+      if (!opts.sound || !this.ac) return;
+      const t = this.ac.currentTime + (delay || 0);
+      const o = this.ac.createOscillator(), g = this.ac.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(f, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, f + slide), t + dur);
+      g.gain.setValueAtTime(vol || 0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g);
+      g.connect(this.ac.destination);
+      o.start(t);
+      o.stop(t + dur + 0.03);
+    },
+    play(n) {
+      switch (n) {
+        case 'catch': this.tone(620, 0.08, 'sine', 0.11, 300); break;
+        case 'donut': this.tone(523, 0.07, 'triangle', 0.13); this.tone(784, 0.11, 'triangle', 0.13, 0, 0.07); break;
+        case 'power': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.09, 'triangle', 0.11, 0, i * 0.055)); break;
+        case 'hit': this.tone(150, 0.24, 'square', 0.09, -70); break;
+        case 'level': [440, 587].forEach((f, i) => this.tone(f, 0.13, 'sine', 0.12, 0, i * 0.1)); break;
+        case 'heal': [587, 740, 880].forEach((f, i) => this.tone(f, 0.1, 'sine', 0.1, 0, i * 0.07)); break;
+        case 'combo': this.tone(880, 0.09, 'triangle', 0.09, 220); break;
+        case 'over': [392, 330, 262, 196].forEach((f, i) => this.tone(f, 0.2, 'sawtooth', 0.06, 0, i * 0.15)); break;
+        case 'click': this.tone(440, 0.04, 'sine', 0.06); break;
+      }
+    }
+  };
+  const buzz = p => { if (opts.haptics && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) { /* unsupported */ } } };
+
+  // ---------- state ----------
+  const P = { x: GAME_W / 2 - 42, y: 650, w: 84, h: 62 };
+  const MAX_ITEMS = 40, MAX_PARTS = 90, MAX_POPS = 16;
+  const items = Array.from({ length: MAX_ITEMS }, () => ({ active: false, x: 0, y: 0, vy: 0, type: 'coffee', rot: 0, spin: 0, ph: 0 }));
+  const parts = Array.from({ length: MAX_PARTS }, () => ({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: '#fff', size: 3 }));
+  const pops = Array.from({ length: MAX_POPS }, () => ({ active: false, x: 0, y: 0, text: '', color: '#fff', life: 0, max: 1, size: 18 }));
+
+  const st = {
+    mode: 'title', score: 0, best: store.get('best', 0), strikes: 0, level: 1,
+    combo: 0, mult: 1, maxCombo: 0, caught: 0, time: 0, spawnT: 0.6, nextHeal: 1000,
+    targetX: GAME_W / 2 - 42, shakeT: 0, shakeDur: 1, shakeMag: 0, flashT: 0, flashDur: 1, flashColor: '#fff',
+    banner: null, newBest: false
+  };
+  if (location.hash === '#debug') window.__cs = { st, items, P };
+
+  // ---------- spawning ----------
+  function pickType(L) {
+    if (L >= 2 && Math.random() < 0.035) return 'extinguisher';
+    const badP = Math.min(0.58, 0.40 + L * 0.015);
+    if (Math.random() < badP) {
+      const skullP = L >= 3 ? Math.min(0.14, 0.03 + L * 0.01) : 0;
+      const r = Math.random();
+      if (r < skullP) return 'skull';
+      return r < skullP + (1 - skullP) / 2 ? 'bug' : 'fire';
+    }
+    return Math.random() < 0.8 ? 'coffee' : 'donut';
+  }
+
+  function spawn(attract) {
+    const it = items.find(i => !i.active);
+    if (!it) return;
+    const L = attract ? 1 : st.level;
+    it.active = true;
+    it.type = attract ? ['coffee', 'donut', 'bug', 'fire', 'coffee'][(Math.random() * 5) | 0] : pickType(L);
+    it.x = rand(14, GAME_W - ITEM - 14);
+    it.y = -ITEM - 10;
+    let v = Math.min(640, 190 + L * 24) * rand(0.85, 1.15);
+    if (it.type === 'donut') v *= 1.15;
+    if (it.type === 'skull') v *= 0.9;
+    it.vy = attract ? rand(70, 120) : v;
+    it.spin = TYPES[it.type].spin * (Math.random() < 0.5 ? -1 : 1);
+    it.rot = 0;
+    it.ph = rand(0, Math.PI * 2);
+  }
+
+  const spawnInterval = () => Math.max(0.30, 0.84 - st.level * 0.045) * rand(0.85, 1.15);
+
+  // ---------- effects ----------
+  function burst(x, y, color, n) {
+    for (let k = 0; k < n; k++) {
+      const p = parts.find(q => !q.active);
+      if (!p) return;
+      const a = rand(0, Math.PI * 2), s = rand(60, 260);
+      p.active = true; p.x = x; p.y = y; p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s - 60;
+      p.life = p.max = rand(0.35, 0.7); p.color = color; p.size = rand(2, 5);
+    }
+  }
+  function popup(text, x, y, color, size) {
+    const p = pops.find(q => !q.active) || pops[0];
+    p.active = true; p.text = text; p.x = clamp(x, 60, GAME_W - 60); p.y = y; p.color = color;
+    p.life = p.max = 0.9; p.size = size || 18;
+  }
+  function shake(mag, dur) { if (reducedMotion) return; st.shakeMag = mag; st.shakeT = st.shakeDur = dur; }
+  function flash(color, dur) { st.flashColor = color; st.flashT = st.flashDur = dur; }
+
+  // ---------- game flow ----------
+  function show(id) {
+    for (const o of ['title', 'pause', 'over']) $(o).classList.toggle('show', o === id);
+    $('pauseBtn').classList.toggle('show', !id);
+    const btn = id && $(id).querySelector('.btn');
+    if (btn) setTimeout(() => { try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); } }, 30);
+  }
+
+  function refreshTitle() {
+    $('t-best').textContent = st.best > 0 ? `BEST ${st.best.toLocaleString()}` : '';
+  }
+
+  function start() {
+    Sfx.wake();
+    Object.assign(st, {
+      mode: 'playing', score: 0, strikes: 0, level: 1, combo: 0, mult: 1, maxCombo: 0, caught: 0,
+      time: 0, spawnT: 0.5, nextHeal: 1000, banner: { text: 'SHIP IT', t: 1.1, max: 1.1 }, newBest: false
+    });
+    items.forEach(i => { i.active = false; });
+    P.x = st.targetX = GAME_W / 2 - P.w / 2;
+    show(null);
+  }
+
+  function pause() {
+    if (st.mode !== 'playing') return;
+    st.mode = 'paused';
+    $('p-stats').textContent = `Score ${st.score.toLocaleString()} · Level ${st.level} · ${3 - st.strikes} strike${3 - st.strikes === 1 ? '' : 's'} left`;
+    show('pause');
+  }
+  function resume() {
+    if (st.mode !== 'paused') return;
+    Sfx.wake();
+    st.mode = 'playing';
+    show(null);
+  }
+  function toTitle() {
+    st.mode = 'title';
+    items.forEach(i => { i.active = false; });
+    refreshTitle();
+    show('title');
+  }
+
+  const QUIPS = [
+    'Shipped on a Friday.', 'It worked on my machine.', 'The coffee machine is down too.',
+    'git push --force, no regrets. Some regrets.', 'Prod is fine. Prod is not fine.',
+    'Have you tried turning it off and on again?', 'Rollback in progress…', 'Closing as "cannot reproduce".',
+    'The real bug was the friends we made.', 'Out of coffee. Out of excuses.'
+  ];
+
+  function gameOver() {
+    st.mode = 'over';
+    if (st.score > st.best) { st.best = st.score; st.newBest = true; store.set('best', st.best); }
+    $('o-score').textContent = st.score.toLocaleString();
+    $('o-new').hidden = !st.newBest;
+    $('o-best').textContent = st.newBest ? '' : `BEST ${st.best.toLocaleString()}`;
+    $('o-stats').textContent = `${st.caught} caught · best streak ${st.maxCombo} · level ${st.level}`;
+    $('o-quip').textContent = QUIPS[(Math.random() * QUIPS.length) | 0];
+    $('live').textContent = `Game over. Score ${st.score}.`;
+    Sfx.play('over');
+    buzz([70, 50, 140]);
+    setTimeout(() => { if (st.mode === 'over') show('over'); }, 650);
+  }
+
+  function addScore(pts) {
+    st.score += pts;
+    while (st.score >= st.nextHeal) {
+      st.nextHeal += 1000;
+      if (st.strikes > 0) {
+        st.strikes--;
+        popup('CODE REVIEW PASSED · +1 ♥', GAME_W / 2, P.y - 70, '#5be49b', 17);
+        Sfx.play('heal');
+      }
+    }
+  }
+
+  function levelUp() {
+    st.level++;
+    st.banner = { text: `LEVEL ${st.level}`, t: 1.3, max: 1.3 };
+    Sfx.play('level');
+  }
+
+  function collide(it) {
+    it.active = false;
+    const T = TYPES[it.type];
+    const cx = it.x + HALF, cy = it.y + HALF;
+    if (T.good) {
+      st.combo++;
+      st.maxCombo = Math.max(st.maxCombo, st.combo);
+      const mult = Math.min(5, 1 + Math.floor(st.combo / 5));
+      if (mult > st.mult) { popup(`COMBO ×${mult}`, P.x + P.w / 2, P.y - 44, '#ffd36b', 20); Sfx.play('combo'); }
+      st.mult = mult;
+      let pts = T.pts * mult;
+      if (T.power) {
+        let n = 0;
+        for (const o of items) {
+          if (o.active && !TYPES[o.type].good) { burst(o.x + HALF, o.y + HALF, '#dfeeff', 10); o.active = false; n++; }
+        }
+        pts += n * 15 * mult;
+        popup(n ? `HOTFIX · ${n} cleared` : 'HOTFIX', GAME_W / 2, GAME_H * 0.42, '#8fd0ff', 22);
+        flash('#bfe3ff', 0.3);
+        buzz(25);
+      }
+      Sfx.play(T.sfx);
+      addScore(pts);
+      popup('+' + pts, cx, cy - 8, T.color);
+      burst(cx, cy, T.color, 8);
+      st.caught++;
+      if (st.caught % 10 === 0) levelUp();
+    } else {
+      st.strikes = Math.min(3, st.strikes + T.dmg);
+      st.combo = 0;
+      st.mult = 1;
+      burst(cx, cy, T.color, 16);
+      shake(it.type === 'skull' ? 16 : 9, 0.32);
+      flash('#ff3344', 0.28);
+      popup(T.label, cx, cy - 8, '#ff5d6c', 20);
+      Sfx.play('hit');
+      buzz(it.type === 'skull' ? [60, 40, 120] : 45);
+      if (st.strikes >= 3) gameOver();
+    }
+  }
+
+  // ---------- update ----------
+  const keys = { left: false, right: false };
+  const KEY_SPEED = 760;
+
+  function update(dt) {
+    st.time += dt;
+    st.spawnT -= dt;
+    if (st.spawnT <= 0) {
+      spawn(false);
+      if (st.level >= 6 && Math.random() < 0.25) spawn(false);
+      st.spawnT = spawnInterval();
+    }
+
+    if (keys.left) st.targetX -= KEY_SPEED * dt;
+    if (keys.right) st.targetX += KEY_SPEED * dt;
+    st.targetX = clamp(st.targetX, 0, GAME_W - P.w);
+    P.x += (st.targetX - P.x) * (1 - Math.pow(1e-8, dt)); // frame-rate-independent follow
+
+    const top = P.y - 8, bot = P.y + P.h * 0.55;
+    for (const it of items) {
+      if (!it.active) continue;
+      const prevCy = it.y + HALF;
+      it.y += it.vy * dt;
+      if (it.type === 'bug') it.x = clamp(it.x + Math.sin(st.time * 4 + it.ph) * 42 * dt, 4, GAME_W - ITEM - 4);
+      it.rot += it.spin * dt;
+      const cx = it.x + HALF, cy = it.y + HALF;
+      const m = TYPES[it.type].good ? 16 : 2; // forgiving on catches, strict on hazards
+      // swept check: did the item's centre cross the mug mouth this frame?
+      if (cx > P.x - m && cx < P.x + P.w + m && prevCy <= bot && cy >= top) {
+        collide(it);
+        if (st.mode !== 'playing') return;
+        continue;
+      }
+      if (it.y > GAME_H + 10) {
+        it.active = false;
+        if (TYPES[it.type].good && !TYPES[it.type].power && st.combo >= 5) {
+          popup('streak dropped', cx, GAME_H - 40, '#8a93a6', 15);
+        }
+        if (TYPES[it.type].good && !TYPES[it.type].power) { st.combo = 0; st.mult = 1; }
+      }
+    }
+  }
+
+  function attract(dt) {
+    st.time += dt;
+    st.spawnT -= dt;
+    if (st.spawnT <= 0) { spawn(true); st.spawnT = rand(0.5, 0.9); }
+    for (const it of items) {
+      if (!it.active) continue;
+      it.y += it.vy * dt;
+      it.rot += it.spin * dt * 0.5;
+      if (it.y > GAME_H + 10) it.active = false;
+    }
+    P.x = GAME_W / 2 - P.w / 2 + Math.sin(st.time * 0.9) * 90;
+  }
+
+  function updateFx(dt) {
+    for (const p of parts) {
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) { p.active = false; continue; }
+      p.vy += 520 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+    for (const p of pops) {
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) { p.active = false; continue; }
+      p.y -= 46 * dt;
+    }
+    if (st.shakeT > 0) st.shakeT = Math.max(0, st.shakeT - dt);
+    if (st.flashT > 0) st.flashT = Math.max(0, st.flashT - dt);
+    if (st.banner) { st.banner.t -= dt; if (st.banner.t <= 0) st.banner = null; }
+  }
+
+  // ---------- draw ----------
+  function drawMug(t) {
+    const { x, y, w, h } = P;
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y + h + 10, w * 0.55, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // steam: more wisps at higher combo
+    if (st.mult > 1 && st.mode !== 'title') {
+      ctx.strokeStyle = 'rgba(255,255,255,.28)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      for (let k = 0; k < st.mult - 1; k++) {
+        const sx = x + w * (0.2 + 0.6 * (k + 0.5) / (st.mult - 1));
+        ctx.beginPath();
+        for (let s = 0; s <= 10; s++) {
+          const yy = y - 10 - s * 3.2;
+          const xx = sx + Math.sin(t * 5 + k * 1.7 + s * 0.6) * 4;
+          if (s === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // handle
+    ctx.strokeStyle = '#dfe4ee';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(x + w + 1, y + h * 0.47, h * 0.24, -Math.PI / 2, Math.PI / 2);
+    ctx.stroke();
+
+    // body
+    rr(ctx, x, y, w, h, [5, 5, 20, 20]);
+    ctx.fillStyle = '#f3f5f9';
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.07)';
+    rr(ctx, x + w * 0.62, y + 4, w * 0.3, h - 10, [3, 3, 16, 6]);
+    ctx.fill();
+
+    // coffee surface
+    ctx.fillStyle = '#5a341c';
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y + 2, w / 2 - 3, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // rim
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y + 2, w / 2 - 1, 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // label
+    ctx.fillStyle = '#c47f1a';
+    ctx.font = `700 15px ${monoFont}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('</>', x + w / 2, y + h * 0.42);
+
+    // combo pips: progress toward the next multiplier
+    if (st.mode !== 'title') {
+      const filled = st.mult >= 5 ? 5 : st.combo % 5;
+      for (let k = 0; k < 5; k++) {
+        ctx.fillStyle = k < filled ? '#ffb547' : 'rgba(0,0,0,.14)';
+        rr(ctx, x + 12 + k * 12, y + h - 18, 9, 6, 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  let monoFont = 'monospace';
+
+  function drawHud() {
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8a93a6';
+    ctx.font = `600 12px ${monoFont}`;
+    ctx.fillText('SCORE', 18, 28);
+    ctx.fillStyle = '#e8ecf3';
+    ctx.font = `700 28px ${monoFont}`;
+    ctx.fillText(st.score.toLocaleString(), 18, 58);
+    if (st.mult > 1) {
+      ctx.fillStyle = '#ffd36b';
+      ctx.font = `700 16px ${monoFont}`;
+      ctx.fillText(`×${st.mult}`, 18, 80);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#8a93a6';
+    ctx.font = `600 12px ${monoFont}`;
+    ctx.fillText('LEVEL', GAME_W / 2, 28);
+    ctx.fillStyle = '#e8ecf3';
+    ctx.font = `700 22px ${monoFont}`;
+    ctx.fillText(String(st.level), GAME_W / 2, 52);
+
+    // strikes
+    for (let k = 0; k < 3; k++) {
+      const cx = GAME_W / 2 - 26 + k * 26, cy = 70;
+      const hit = k < st.strikes;
+      ctx.fillStyle = hit ? 'rgba(255,93,108,.18)' : 'rgba(255,255,255,.05)';
+      rr(ctx, cx - 10, cy - 10, 20, 20, 5);
+      ctx.fill();
+      ctx.strokeStyle = hit ? '#ff5d6c' : 'rgba(255,255,255,.18)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 5); ctx.lineTo(cx + 5, cy + 5);
+      ctx.moveTo(cx + 5, cy - 5); ctx.lineTo(cx - 5, cy + 5);
+      ctx.stroke();
+    }
+  }
+
+  function draw(t) {
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, GAME_W, GAME_H);
+    ctx.drawImage(bg, 0, bgOff - GAME_H, GAME_W, GAME_H);
+    ctx.drawImage(bg, 0, bgOff, GAME_W, GAME_H);
+
+    ctx.save();
+    if (st.shakeT > 0) {
+      const k = st.shakeMag * (st.shakeT / st.shakeDur);
+      ctx.translate(rand(-k, k), rand(-k, k));
+    }
+
+    for (const it of items) {
+      if (!it.active) continue;
+      const spr = sprites[it.type];
+      if (it.type === 'fire') {
+        const s = 1 + Math.sin(t * 14 + it.ph) * 0.07;
+        ctx.drawImage(spr, it.x + HALF - HALF * s, it.y + HALF - HALF * s, ITEM * s, ITEM * s);
+      } else if (it.rot) {
+        ctx.save();
+        ctx.translate(it.x + HALF, it.y + HALF);
+        ctx.rotate(it.rot);
+        ctx.drawImage(spr, -HALF, -HALF, ITEM, ITEM);
+        ctx.restore();
+      } else {
+        ctx.drawImage(spr, it.x, it.y, ITEM, ITEM);
+      }
+    }
+
+    drawMug(t);
+
+    for (const p of parts) {
+      if (!p.active) continue;
+      ctx.globalAlpha = p.life / p.max;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // vignette
+    const vg = ctx.createRadialGradient(GAME_W / 2, GAME_H / 2, GAME_H * 0.25, GAME_W / 2, GAME_H / 2, GAME_H * 0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,.45)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, GAME_W, GAME_H);
+
+    if (st.flashT > 0) {
+      ctx.globalAlpha = 0.35 * (st.flashT / st.flashDur);
+      ctx.fillStyle = st.flashColor;
+      ctx.fillRect(0, 0, GAME_W, GAME_H);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of pops) {
+      if (!p.active) continue;
+      const a = p.life / p.max;
+      ctx.globalAlpha = Math.min(1, a * 1.6);
+      ctx.font = `700 ${p.size}px ${monoFont}`;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(0,0,0,.55)';
+      ctx.strokeText(p.text, p.x, p.y);
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, p.x, p.y);
+    }
+    ctx.globalAlpha = 1;
+
+    if (st.banner) {
+      const b = st.banner, k = b.t / b.max;
+      ctx.globalAlpha = Math.min(1, k * 2.5);
+      ctx.font = `800 ${Math.round(40 + (1 - k) * 8)}px ${monoFont}`;
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      ctx.strokeText(b.text, GAME_W / 2, GAME_H * 0.36);
+      ctx.fillStyle = '#ffb547';
+      ctx.fillText(b.text, GAME_W / 2, GAME_H * 0.36);
+      ctx.globalAlpha = 1;
+    }
+
+    if (st.mode !== 'title') drawHud();
+  }
+
+  // ---------- main loop ----------
+  let last = performance.now();
+  function frame(now) {
+    let dt = (now - last) / 1000;
+    last = now;
+    if (!(dt > 0)) dt = 0;
+    if (dt > 0.05) dt = 0.05; // a backgrounded tab must not teleport everything
+    const live = st.mode === 'playing' || st.mode === 'title';
+    if (st.mode === 'playing') update(dt);
+    else if (st.mode === 'title') attract(dt);
+    if (st.mode !== 'paused') updateFx(dt);
+    if (live) bgOff = (bgOff + (st.mode === 'playing' ? 22 + st.level * 3 : 14) * dt) % GAME_H;
+    draw(now / 1000);
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- input ----------
+  function toLocal(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * GAME_W, y: (e.clientY - r.top) / r.height * GAME_H };
+  }
+  let drag = null;
+  stage.addEventListener('pointerdown', e => {
+    if (e.target.closest('button') || st.mode !== 'playing') return;
+    const p = toLocal(e);
+    if (e.pointerType === 'mouse') st.targetX = p.x - P.w / 2;
+    else drag = { id: e.pointerId, x0: p.x, t0: st.targetX };
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  });
+  stage.addEventListener('pointermove', e => {
+    if (st.mode !== 'playing') return;
+    const p = toLocal(e);
+    if (e.pointerType === 'mouse') st.targetX = p.x - P.w / 2;
+    else if (drag && drag.id === e.pointerId) st.targetX = drag.t0 + (p.x - drag.x0) * 1.15; // relative drag: your thumb never hides the mug
+    st.targetX = clamp(st.targetX, 0, GAME_W - P.w);
+  });
+  const endDrag = e => { if (drag && drag.id === e.pointerId) drag = null; };
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+
+  window.addEventListener('keydown', e => {
+    const k = e.key;
+    if (k === 'ArrowLeft' || k === 'a' || k === 'A') { keys.left = true; e.preventDefault(); }
+    else if (k === 'ArrowRight' || k === 'd' || k === 'D') { keys.right = true; e.preventDefault(); }
+    else if (k === 'p' || k === 'P' || k === 'Escape') { if (st.mode === 'playing') pause(); else if (st.mode === 'paused') resume(); }
+    else if ((k === 'Enter' || k === ' ') && st.mode === 'title' && document.activeElement === document.body) { e.preventDefault(); start(); }
+  });
+  window.addEventListener('keyup', e => {
+    const k = e.key;
+    if (k === 'ArrowLeft' || k === 'a' || k === 'A') keys.left = false;
+    if (k === 'ArrowRight' || k === 'd' || k === 'D') keys.right = false;
+  });
+
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  window.addEventListener('blur', () => { keys.left = keys.right = false; pause(); });
+  window.addEventListener('resize', resize);
+  document.addEventListener('contextmenu', e => e.preventDefault());
+
+  const click = fn => () => { Sfx.wake(); Sfx.play('click'); fn(); };
+  $('playBtn').addEventListener('click', click(start));
+  $('againBtn').addEventListener('click', click(start));
+  $('resumeBtn').addEventListener('click', click(resume));
+  $('quitBtn').addEventListener('click', click(toTitle));
+  $('menuBtn').addEventListener('click', click(toTitle));
+  $('pauseBtn').addEventListener('click', () => pause());
+
+  function syncToggles() {
+    document.querySelectorAll('.toggle').forEach(b => b.setAttribute('aria-pressed', String(!!opts[b.dataset.opt])));
+  }
+  document.querySelectorAll('.toggle').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.opt;
+    opts[k] = !opts[k];
+    store.set(k, opts[k]);
+    syncToggles();
+    Sfx.wake();
+    if (k === 'sound') Sfx.play('click');
+    if (k === 'haptics') buzz(30);
+  }));
+
+  // Hooks for the Android wrapper (MainActivity calls these).
+  window.csPause = pause;
+  window.csBack = () => {
+    if (st.mode === 'playing') { pause(); return true; }
+    if (st.mode === 'paused') { resume(); return true; }
+    if (st.mode === 'over') { toTitle(); return true; }
+    return false;
+  };
+
+  // ---------- boot ----------
+  monoFont = (getComputedStyle(document.documentElement).getPropertyValue('--mono') || 'monospace').trim();
+  syncToggles();
+  refreshTitle();
+  resize();
+  show('title');
+  requestAnimationFrame(t => { last = t; frame(t); });
+})();
+</script>
+</body>
+</html>

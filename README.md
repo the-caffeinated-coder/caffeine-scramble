@@ -1,149 +1,53 @@
-# Caffeine Scramble
+# ☕ Caffeine Scramble
 
-A web dev survival arcade game - catch coffee beans, avoid bugs!
+An offline arcade game for Android and the browser. Prod is on fire and you're running on fumes: slide your mug under the falling coffee and dodge everything else.
 
-## About
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="240" alt="Title screen">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="240" alt="Gameplay">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="240" alt="Game over">
+</p>
 
-Caffeine Scramble is a fast-paced arcade game where you play as a web developer trying to survive the chaos of production. Catch falling coffee beans and donuts for points while avoiding bugs (❌), fires (🔥), and deadly skulls (💀). Three strikes and you're out!
+## How it plays
 
-## Features
+| | | |
+|---|---|---|
+| ☕ | Coffee | +10. Five in a row raises the combo, up to ×5 |
+| 🍩 | Donut | +50 |
+| 🧯 | Hotfix | Clears every bug and fire on screen |
+| 🐛 | Bug | One strike |
+| 🔥 | Prod fire | One strike |
+| 💀 | Fatal error | Game over |
 
-- 🎮 Simple one-touch controls (keyboard or touch)
-- 📈 Progressive difficulty - speeds up as you level
-- 😄 Web dev themed humor and flavor text
-- 🚫 No ads, no tracking, no permissions (except vibrate)
-- 🔓 100% open source
-- 📴 Works completely offline
+Three strikes and you're out. Every 1,000 points gives one back. Dropping a coffee resets your streak, and the game speeds up every ten catches.
 
-## Building
+**Controls:** drag anywhere to move (it's relative, so your thumb never covers the mug). On a keyboard: ← → or A D to move, P or Esc to pause. On Android, Back pauses.
 
-### Prerequisites
+## Play it
 
-You'll need:
-- Node.js (v14+)
-- Java Development Kit (JDK 17)
-- Android SDK with build-tools
-- Gradle
+- **Android:** grab the APK from [Releases](https://github.com/the-caffeinated-coder/caffeine-scramble/releases). An F-Droid listing is in progress.
+- **Browser:** open `app/src/main/assets/index.html`. It's one self-contained file with no build step and no network requests.
 
-### Quick Setup (Ubuntu/Fedora)
-
-```bash
-# Install Java 17
-sudo apt install openjdk-17-jdk  # Ubuntu
-sudo dnf install java-17-openjdk-devel  # Fedora
-
-# Install Android command line tools
-# Download from: https://developer.android.com/studio#command-tools
-mkdir -p ~/Android/Sdk/cmdline-tools
-cd ~/Android/Sdk/cmdline-tools
-unzip ~/Downloads/commandlinetools-linux-*.zip
-mv cmdline-tools latest
-
-# Set environment variables (add to ~/.bashrc)
-export ANDROID_HOME=$HOME/Android/Sdk
-export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
-export PATH=$PATH:$ANDROID_HOME/platform-tools
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64  # Ubuntu
-# export JAVA_HOME=/usr/lib/jvm/java-17-openjdk  # Fedora
-
-# Install SDK components
-sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
-# Accept licenses
-sdkmanager --licenses
-```
-
-### Build APK
+## Build
 
 ```bash
-# Install dependencies
-npm install
-
-# Build debug APK (for testing)
-cordova build android
-
-# Build release APK (for F-Droid/distribution)
-cordova build android --release
-
-# Output location:
-# platforms/android/app/build/outputs/apk/debug/app-debug.apk
-# platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### Sign APK (for manual distribution)
+Needs JDK 17 and the Android SDK (platform 35). The app has **no dependencies**: one `Activity` hosts a `WebView` that loads the bundled game. CI builds every push, and a `v*` tag publishes a release (see `.github/workflows/build.yml`).
 
-```bash
-# Generate keystore (one-time)
-keytool -genkey -v -keystore caffeine-scramble.keystore \
-  -alias caffeine-scramble -keyalg RSA -keysize 2048 -validity 10000
+## Under the hood
 
-# Sign the APK
-jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
-  -keystore caffeine-scramble.keystore \
-  platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk \
-  caffeine-scramble
+- Vanilla JavaScript and Canvas 2D in a single HTML file
+- Object pools for items, particles and popups, so play doesn't trigger garbage collection
+- Sprites pre-rendered at device resolution, so they stay sharp on high-DPI screens
+- Frame-time clamped, so a backgrounded tab can't teleport the game
+- Sound synthesized with Web Audio, so there are no asset files
 
-# Align the APK
-zipalign -v 4 \
-  platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk \
-  caffeine-scramble-v1.0.0.apk
-```
+## Privacy
 
-## F-Droid Submission
-
-This app is designed for F-Droid submission:
-
-1. **Push to GitHub** with proper tags
-2. **Submit to F-Droid** at https://gitlab.com/fdroid/rfp/-/issues
-3. **F-Droid metadata** is included in `fastlane/metadata/`
-
-### F-Droid Requirements Met
-
-✅ 100% open source (MIT License)  
-✅ No proprietary dependencies  
-✅ No tracking or analytics  
-✅ No ads  
-✅ Minimal permissions (only VIBRATE)  
-✅ Reproducible builds (Cordova-based)  
-
-## Development
-
-The game is built with vanilla JavaScript and HTML5 Canvas. No frameworks, no build process needed for the web version.
-
-### Project Structure
-
-```
-CaffeineScramble/
-├── www/
-│   └── index.html          # Complete game (self-contained)
-├── config.xml              # Cordova configuration
-├── platforms/android/      # Android build files
-└── fastlane/metadata/      # F-Droid metadata
-```
-
-### Web Version
-
-Just open `www/index.html` in any modern browser. Works on desktop and mobile.
-
-## Controls
-
-**Desktop:** Arrow keys or A/D to move  
-**Mobile:** Touch and drag to move the cup
+There's no internet permission, no analytics, no ads and no accounts. The only thing stored is your best score and your sound and vibration settings, kept on the device.
 
 ## License
 
-MIT License - see LICENSE file
-
-Copyright (c) 2025 Refined Web Solutions
-
-## Author
-
-Created by Charles / Refined Web Solutions  
-Website: https://refinedwebsolutions.com  
-Contact: contact@refinedwebsolutions.com
-
-## Links
-
-- 🎮 Play online: https://refinedwebsolutions.com/caffeine-scramble
-- 📦 F-Droid: (pending submission)
-- 🐛 Report bugs: https://github.com/YOUR_USERNAME/caffeine-scramble/issues
+[MIT](LICENSE) © 2025-2026 Charles Kase

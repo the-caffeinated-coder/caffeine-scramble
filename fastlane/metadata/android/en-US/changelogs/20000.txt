@@ -1,0 +1,7 @@
+2.0.0: a rebuild.
+• Combo multiplier up to ×5, the Hotfix power-up, and one strike back every 1,000 points
+• Start screen, pause, best score, sound and vibration toggles
+• Drag anywhere to move; keyboard controls too
+• Sharp graphics on high-resolution screens
+• Steady speed at any frame rate; pauses when you leave the app
+• Smaller app with no internet permission

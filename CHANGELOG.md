@@ -2,6 +2,38 @@
 
 All notable changes to Caffeine Scramble will be documented in this file.
 
+## [2.0.0] - 2026-12-08
+
+A rebuild of the game and of the Android app around it.
+
+### Gameplay
+- Combo multiplier: every five catches in a row adds ×1, up to ×5. Dropping a coffee or taking a hit resets it
+- 🧯 Hotfix power-up (from level 2) clears every bug and fire on screen
+- One strike back for every 1,000 points
+- Skulls start at level 3; the game levels up every ten catches, and later levels drop items two at a time
+- Fairer hitboxes: generous on catches, strict on hazards, with a swept check so fast items can't slip through
+
+### Feel
+- Start screen, pause screen and game-over screen with run stats
+- Best score saved on the device
+- Synthesized sound effects, vibration, particles, score popups, level banners, and a screen shake that respects reduced-motion settings
+- Relative drag controls, so your thumb never covers the mug; keyboard controls on desktop
+- Sprites rendered at device resolution, so they stay sharp on high-DPI screens
+- The logical height follows the screen's shape, so tall phones fill edge to edge
+
+### Fixes
+- Frame time is clamped, so switching apps no longer teleports falling items
+- The game pauses when the app or tab loses focus
+- Removed the right-click and devtools blocking (it's open source)
+
+### Android
+- Replaced Apache Cordova with a plain Gradle app: one Activity and a WebView, with no third-party dependencies
+- New app ID `io.github.the_caffeinated_coder.caffeinescramble`, so this installs as a new app next to 1.x
+- No internet permission; the only permission is vibration
+- Adaptive and themed launcher icon
+- Back pauses the game, and the game pauses when you leave the app
+- Fastlane metadata for F-Droid, and GitHub Actions builds every push and publishes tagged releases
+
 ## [1.0.0] - 2025-11-13
 
 ### Initial Release
