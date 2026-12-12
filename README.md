@@ -26,7 +26,7 @@ Three strikes and you're out. Every 1,000 points gives one back. Dropping a coff
 ## Play it
 
 - **Android:** grab the APK from [Releases](https://github.com/the-caffeinated-coder/caffeine-scramble/releases). An F-Droid listing is in progress.
-- **Browser:** open `app/src/main/assets/index.html`. It's one self-contained file with no build step and no network requests.
+- **Browser:** play it at **https://the-caffeinated-coder.github.io/caffeine-scramble/**, or open `app/src/main/assets/index.html` locally. It's one self-contained file with no build step and no network requests.
 
 ## Build
 
