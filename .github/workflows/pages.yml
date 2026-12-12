@@ -1,0 +1,40 @@
+# Publishes the game (the same index.html the Android app loads) to GitHub Pages at /caffeine-scramble/.
+# One-time setup: Settings > Pages > Source: GitHub Actions.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/src/main/assets/**', 'fastlane/metadata/android/en-US/images/icon.png', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -r app/src/main/assets/. _site/
+          cp fastlane/metadata/android/en-US/images/icon.png _site/icon.png
+          # browser tab icon; the Android app never reads this line
+          sed -i 's|</title>|</title>\n<link rel="icon" href="icon.png">|' _site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
